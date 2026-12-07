@@ -6,10 +6,12 @@ import {
   OnInit,
   ViewChild,
 } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EmbeddedDashboard } from '@superset-ui/embedded-sdk';
 import { Subscription, firstValueFrom } from 'rxjs';
 import { filter } from 'rxjs/operators';
+import { environment } from '../../../environments/environment';
 import { SelectedUserCompanyService } from '../../core/selected-user-company.service';
 import {
   BiDashboardDto,
@@ -18,9 +20,54 @@ import {
   extractBiErrorMessage,
 } from './bi-reports-api.service';
 
+const UNOCACE_OFFICIAL_TABS: ReadonlyArray<{
+  slugSuffix: string;
+  label: string;
+  description: string;
+  sortOrder: number;
+}> = [
+  {
+    slugSuffix: 'cacao-agrocalidad-guia',
+    label: 'Agrocalidad (Sistema GUIA)',
+    description: 'Reporte regulatorio oficial para exportación al Sistema GUIA.',
+    sortOrder: 10,
+  },
+  {
+    slugSuffix: 'cacao-compras-certificadas',
+    label: 'Compras Certificadas',
+    description: 'Desglose por certificación (Orgánico, Transición, Convencional Fairtrade).',
+    sortOrder: 20,
+  },
+  {
+    slugSuffix: 'cacao-acopio-calidad',
+    label: 'Acopio Semanal & Calidad',
+    description: 'Evolución semanal de compras por variedad (Nacional vs CCN-51).',
+    sortOrder: 30,
+  },
+  {
+    slugSuffix: 'cacao-procesos-rendimientos',
+    label: 'Rendimientos & Procesamiento',
+    description: 'Rendimientos de transformación y trazabilidad de lotes procesados.',
+    sortOrder: 40,
+  },
+  {
+    slugSuffix: 'cacao-productores-parcelas',
+    label: 'Productores & Parcelas',
+    description: 'Georreferenciación y distribución de parcelas de productores.',
+    sortOrder: 50,
+  },
+  {
+    slugSuffix: 'cacao-pagos-conciliacion',
+    label: 'Liquidación & Pagos',
+    description: 'Conciliación de pagos frente a costos de compra registrados.',
+    sortOrder: 60,
+  },
+];
+
 /**
- * Reports & BI — Renders Superset dashboards authorized for the active company
- * using @superset-ui/embedded-sdk and short-lived guest tokens issued by backend/.
+ * Reports & BI — Renders Superset dashboards authorized for the active company.
+ * Fortaleza del Valle uses @superset-ui/embedded-sdk + backend guest tokens;
+ * UNOCACE stays strictly isolated on its 6 official dashboards until it adopts Embedded SDK.
  */
 @Component({
   selector: 'app-company-reports',
@@ -35,6 +82,8 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
   companyId: number | null = null;
   reportTabs: BiDashboardDto[] = [];
   activeSlug = '';
+  renderMode: 'embedded' | 'unocace-iframe' = 'embedded';
+  legacyIframeSrc: SafeResourceUrl | null = null;
   studioEnabled = false;
   loadingCatalog = false;
   loadingDashboard = false;
@@ -49,6 +98,7 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
     private selectedCompanyService: SelectedUserCompanyService,
     private biReportsApi: BiReportsApiService,
     private embedSdk: SupersetEmbedSdkService,
+    private sanitizer: DomSanitizer,
     private route: ActivatedRoute,
     private router: Router,
   ) {}
@@ -91,10 +141,30 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
 
     try {
       const catalog = await firstValueFrom(this.biReportsApi.getDashboards(companyId));
-      this.studioEnabled = Boolean(catalog.studioEnabled);
-      this.reportTabs = catalog.dashboards || [];
+      const catalogOrg = String(catalog.organizationSlug || '').trim().toLowerCase();
+      const supersetDomain = String(catalog.supersetDomain || '').trim().replace(/\/+$/, '');
+      const useLegacyUnocace =
+        !supersetDomain &&
+        (catalogOrg === 'unocace' || (!catalogOrg && this.isUnocaceRuntime()));
+
+      if (useLegacyUnocace) {
+        this.renderMode = 'unocace-iframe';
+        this.studioEnabled = false;
+        const backendUnocaceTabs = this.filterTenantDashboards('unocace', catalog.dashboards || []);
+        this.reportTabs =
+          backendUnocaceTabs.length > 0
+            ? backendUnocaceTabs
+            : this.buildLegacyUnocaceDashboards();
+      } else {
+        this.renderMode = 'embedded';
+        this.legacyIframeSrc = null;
+        this.studioEnabled = Boolean(catalog.studioEnabled && supersetDomain);
+        this.reportTabs = this.filterTenantDashboards(catalogOrg, catalog.dashboards || []);
+      }
+
       if (this.reportTabs.length === 0) {
         this.activeSlug = '';
+        this.legacyIframeSrc = null;
         this.errorMessage = 'No existen tableros habilitados para su rol en esta empresa.';
         return;
       }
@@ -111,6 +181,7 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
     } catch (err) {
       this.reportTabs = [];
       this.activeSlug = '';
+      this.legacyIframeSrc = null;
       this.errorMessage = extractBiErrorMessage(
         err,
         'No se pudo cargar el catálogo de reportes BI.',
@@ -138,6 +209,16 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
         replaceUrl: true,
       });
     }
+
+    if (this.renderMode === 'unocace-iframe') {
+      const baseUrl = this.resolveLegacyUnocaceSupersetBaseUrl();
+      const targetUrl = `${baseUrl}/superset/dashboard/${encodeURIComponent(slug)}/?standalone=2`;
+      this.legacyIframeSrc = this.sanitizer.bypassSecurityTrustResourceUrl(targetUrl);
+      this.loadingDashboard = false;
+      return;
+    }
+
+    this.legacyIframeSrc = null;
 
     try {
       const tokenResp = await firstValueFrom(
@@ -222,6 +303,86 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
 
   toggleFullscreen(): void {
     this.isFullscreen = !this.isFullscreen;
+  }
+
+  onLegacyIframeLoad(): void {
+    this.loadingDashboard = false;
+  }
+
+  private filterTenantDashboards(
+    organizationSlug: string,
+    dashboards: BiDashboardDto[],
+  ): BiDashboardDto[] {
+    const org = (organizationSlug || '').trim().toLowerCase();
+    if (!org) {
+      return [];
+    }
+    return dashboards.filter((tab) => {
+      const slug = String(tab?.slug || '').trim().toLowerCase();
+      if (!slug) {
+        return false;
+      }
+      if (org === 'fortaleza') {
+        return !slug.includes('compras-certificadas') && !slug.startsWith('unocace-');
+      }
+      if (org === 'unocace') {
+        return !slug.includes('fortaleza');
+      }
+      return true;
+    });
+  }
+
+  private isUnocaceRuntime(): boolean {
+    const globalEnv = (typeof window !== 'undefined' ? (window as any)['env'] : null) || {};
+    const realm = String(globalEnv['keycloakRealm'] || environment.keycloakRealm || '')
+      .trim()
+      .toLowerCase();
+    if (realm.includes('unocace')) {
+      return true;
+    }
+    const host =
+      typeof window !== 'undefined' && window.location
+        ? window.location.hostname.toLowerCase()
+        : '';
+    return host.includes('unocace');
+  }
+
+  private buildLegacyUnocaceDashboards(): BiDashboardDto[] {
+    const biEnv = this.resolveLegacyBiEnvironment();
+    return UNOCACE_OFFICIAL_TABS.map((item) => ({
+      slug: `unocace-${item.slugSuffix}-${biEnv}`,
+      label: item.label,
+      description: item.description,
+      isOfficial: true,
+      sortOrder: item.sortOrder,
+      allowedRoles: ['USER', 'COMPANY_ADMIN', 'REGIONAL_ADMIN', 'SYSTEM_ADMIN'],
+    }));
+  }
+
+  private resolveLegacyBiEnvironment(): string {
+    if (typeof window !== 'undefined' && window.location) {
+      const host = window.location.hostname.toLowerCase();
+      if (host.includes('test') || host.includes('staging') || host.includes('localhost')) {
+        return 'staging';
+      }
+    }
+    const globalEnv = (typeof window !== 'undefined' ? (window as any)['env'] : null) || {};
+    const envBi = globalEnv['biEnvironment'] || (environment as any).biEnvironment;
+    if (envBi && typeof envBi === 'string' && envBi.trim().length > 0) {
+      return envBi.trim().toLowerCase();
+    }
+    return environment.production ? 'prod' : 'staging';
+  }
+
+  private resolveLegacyUnocaceSupersetBaseUrl(): string {
+    const configured = (environment as any).supersetBaseUrl;
+    if (configured && typeof configured === 'string' && configured.trim().length > 0) {
+      return configured.trim().replace(/\/+$/, '');
+    }
+    if (typeof window !== 'undefined' && window.location) {
+      return `${window.location.origin}/bi`;
+    }
+    return '/bi';
   }
 
   private unmountCurrentDashboard(): void {

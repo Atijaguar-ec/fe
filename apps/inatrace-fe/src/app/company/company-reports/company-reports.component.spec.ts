@@ -195,4 +195,67 @@ describe('CompanyReportsComponent', () => {
     component.onEscapeKey();
     expect(component.isFullscreen).toBe(false);
   });
+
+  it('isolates UNOCACE in legacy iframe mode without calling guest-token or exposing Fortaleza tabs', async () => {
+    const unocaceCatalog: BiDashboardCatalogResponse = {
+      supersetDomain: '',
+      organizationSlug: 'unocace',
+      studioEnabled: false,
+      allowedDatasets: ['bi.rpt_cacao_compras_certificadas'],
+      dashboards: [
+        {
+          slug: 'unocace-cacao-compras-certificadas-staging',
+          label: 'Compras Certificadas',
+          description: 'Compras',
+          isOfficial: true,
+          sortOrder: 20,
+          allowedRoles: ['USER'],
+        },
+        {
+          slug: 'fortaleza-cacao-arqueo-bascula-staging',
+          label: 'Fuga Fortaleza',
+          description: 'No debe verse en UNOCACE',
+          isOfficial: true,
+          sortOrder: 10,
+          allowedRoles: ['USER'],
+        },
+      ],
+    };
+    apiSpy.getDashboards.and.returnValue(of(unocaceCatalog));
+
+    fixture.detectChanges();
+    await component.loadCatalog(1);
+    fixture.detectChanges();
+
+    expect(component.renderMode).toBe('unocace-iframe');
+    expect(component.studioEnabled).toBe(false);
+    expect(component.reportTabs.length).toBe(1);
+    expect(component.reportTabs[0].slug).toBe('unocace-cacao-compras-certificadas-staging');
+    expect(component.legacyIframeSrc).toBeTruthy();
+    expect(apiSpy.createGuestToken).not.toHaveBeenCalled();
+    expect(sdkSpy.embed).not.toHaveBeenCalled();
+    expect(component.errorMessage).toBeNull();
+  });
+
+  it('fails closed with empty tabs when organizationSlug is unconfigured', async () => {
+    apiSpy.getDashboards.and.returnValue(
+      of({
+        supersetDomain: '',
+        organizationSlug: '',
+        studioEnabled: false,
+        allowedDatasets: [],
+        dashboards: [],
+      }),
+    );
+
+    fixture.detectChanges();
+    await component.loadCatalog(99);
+    fixture.detectChanges();
+
+    expect(component.renderMode).toBe('embedded');
+    expect(component.reportTabs.length).toBe(0);
+    expect(component.studioEnabled).toBe(false);
+    expect(component.errorMessage).toContain('No existen tableros habilitados');
+    expect(apiSpy.createGuestToken).not.toHaveBeenCalled();
+  });
 });

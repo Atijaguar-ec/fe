@@ -138,7 +138,20 @@
             <span class="skeleton-status-label">Cargando tablero analítico...</span>
           </div>
 
-          <div #supersetMountPoint class="dashboard-frame"></div>
+          <div
+            #supersetMountPoint
+            class="dashboard-frame"
+            [hidden]="renderMode !== 'embedded'"
+          ></div>
+
+          <iframe
+            *ngIf="renderMode === 'unocace-iframe' && legacyIframeSrc"
+            class="dashboard-frame legacy-superset-frame"
+            [src]="legacyIframeSrc"
+            (load)="onLegacyIframeLoad()"
+            frameborder="0"
+            allowfullscreen
+          ></iframe>
         </div>
       </div>
     </div>

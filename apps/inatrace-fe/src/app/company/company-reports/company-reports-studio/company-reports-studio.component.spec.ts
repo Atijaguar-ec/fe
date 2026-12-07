@@ -162,4 +162,22 @@ describe('CompanyReportsStudioComponent', () => {
     expect(component.pendingDeleteSlug).toBeNull();
     expect(toastrSpy.info).toHaveBeenCalled();
   });
+
+  it('never defaults organizationSlug to fortaleza when backend returns empty org', async () => {
+    apiSpy.getDashboards.and.returnValue(
+      of({
+        supersetDomain: '',
+        organizationSlug: '',
+        studioEnabled: false,
+        allowedDatasets: [],
+        dashboards: [],
+      }),
+    );
+
+    await component.loadStudioContext(1);
+    expect(component.organizationSlug).toBe('');
+    expect(component.supersetDomain).toBe('');
+    expect(component.studioIframeSrc).toBeNull();
+    expect(component.canSubmitPublish()).toBe(false);
+  });
 });
