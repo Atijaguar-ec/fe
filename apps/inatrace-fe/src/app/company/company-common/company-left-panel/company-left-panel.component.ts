@@ -11,6 +11,7 @@ import { ApiCompanyGet } from '../../../../api/model/apiCompanyGet';
 import CompanyRolesEnum = ApiCompanyGet.CompanyRolesEnum;
 import { SelfOnboardingService } from '../../../shared-services/self-onboarding.service';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
+import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'app-company-left-panel',
@@ -27,6 +28,7 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
 
   isSystemOrRegionalAdmin = false;
   isCompanyAdmin = false;
+  showReportsStudioLink = false;
 
   private subscriptions: Subscription[] = [];
 
@@ -65,6 +67,8 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
             ) {
               this.isSystemOrRegionalAdmin = true;
             }
+            this.showReportsStudioLink =
+              this.isSystemOrRegionalAdmin && !this.isUnocaceRuntime();
 
             if (user.companyIdsAdmin.includes(this.companyId)) {
               this.isCompanyAdmin = true;
@@ -126,5 +130,20 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
     }
 
     this.router.navigate(['companies', this.companyId, 'company']).then();
+  }
+
+  private isUnocaceRuntime(): boolean {
+    const globalEnv = (typeof window !== 'undefined' ? (window as any)['env'] : null) || {};
+    const realm = String(globalEnv['keycloakRealm'] || environment.keycloakRealm || '')
+      .trim()
+      .toLowerCase();
+    if (realm.includes('unocace')) {
+      return true;
+    }
+    const host =
+      typeof window !== 'undefined' && window.location
+        ? window.location.hostname.toLowerCase()
+        : '';
+    return host.includes('unocace');
   }
 }

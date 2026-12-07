@@ -36,7 +36,7 @@ export class CompanyReportsStudioComponent implements OnInit, OnDestroy {
   ];
 
   companyId: number | null = null;
-  organizationSlug = 'fortaleza';
+  organizationSlug = '';
   supersetDomain = '';
   allowedDatasets: string[] = [];
   customDashboards: BiDashboardDto[] = [];
@@ -94,7 +94,7 @@ export class CompanyReportsStudioComponent implements OnInit, OnDestroy {
     this.errorMessage = null;
     try {
       const catalog = await firstValueFrom(this.biReportsApi.getDashboards(companyId));
-      this.organizationSlug = catalog.organizationSlug || 'fortaleza';
+      this.organizationSlug = String(catalog.organizationSlug || '').trim().toLowerCase();
       this.supersetDomain = (catalog.supersetDomain || '').replace(/\/+$/, '');
       this.allowedDatasets = catalog.allowedDatasets || [];
       this.customDashboards = (catalog.dashboards || []).filter((d) => !d.isOfficial);
@@ -156,6 +156,8 @@ export class CompanyReportsStudioComponent implements OnInit, OnDestroy {
     return (
       !this.submitting &&
       this.companyId != null &&
+      Boolean(this.organizationSlug) &&
+      Boolean(this.supersetDomain) &&
       this.publishForm.valid &&
       !this.hasReservedPrefix() &&
       this.selectedRoles.size > 0
