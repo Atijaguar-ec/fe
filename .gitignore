@@ -51,6 +51,12 @@ Thumbs.db
 
 analisis/*
 .env
+.env.*
+.env-*
+**/.env
+**/.env.*
+**/.env-*
+!**/*.example
 PRODUCT_CONFIG.md
 PRODUCT_CONFIG.md
 README-es.md

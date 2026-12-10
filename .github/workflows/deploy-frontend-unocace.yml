@@ -71,16 +71,14 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Lint
         run: npm run lint
-        continue-on-error: true
       - name: Unit tests
         run: npm run test -- --watch=false --browsers=ChromeHeadless
-        continue-on-error: true
 
   build:
     name: 🏗️ Build (standalone, sin shrimpMfe)
     runs-on: ubuntu-latest
     needs: [quality]
-    if: always() && !cancelled()
+    if: ${{ !cancelled() && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
