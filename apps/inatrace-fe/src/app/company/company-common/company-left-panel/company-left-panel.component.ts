@@ -11,7 +11,6 @@ import { ApiCompanyGet } from '../../../../api/model/apiCompanyGet';
 import CompanyRolesEnum = ApiCompanyGet.CompanyRolesEnum;
 import { SelfOnboardingService } from '../../../shared-services/self-onboarding.service';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
-import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'app-company-left-panel',
@@ -61,25 +60,20 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
             this.companyTitle = companyProfile.name;
             this.imgStorageKey = companyProfile.logo?.storageKey;
 
-            if (
+            this.isSystemOrRegionalAdmin =
               user.role === ApiUserGet.RoleEnum.SYSTEMADMIN ||
-              user.role === RoleEnum.REGIONALADMIN
-            ) {
-              this.isSystemOrRegionalAdmin = true;
-            }
-            this.showReportsStudioLink =
-              this.isSystemOrRegionalAdmin && !this.isUnocaceRuntime();
-
-            if (user.companyIdsAdmin.includes(this.companyId)) {
-              this.isCompanyAdmin = true;
-            }
-
-            this.showCollectorsLink = companyProfile.supportsCollectors;
-            companyProfile.companyRoles?.forEach((cr) => {
-              if (cr === CompanyRolesEnum.BUYER) {
-                this.showMyCustomersLink = true;
-              }
-            });
+              user.role === RoleEnum.REGIONALADMIN;
+            this.showReportsStudioLink = this.isSystemOrRegionalAdmin;
+            this.isCompanyAdmin = Boolean(
+              user.companyIdsAdmin &&
+                user.companyIdsAdmin.includes(this.companyId),
+            );
+            this.showCollectorsLink = Boolean(
+              companyProfile.supportsCollectors,
+            );
+            this.showMyCustomersLink = Boolean(
+              companyProfile.companyRoles?.includes(CompanyRolesEnum.BUYER),
+            );
 
             this.subscriptions.push(
               combineLatest([
@@ -87,9 +81,9 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
                 this.selfOnboardingService.addProcessingActionCurrentStep$,
               ]).subscribe(([addFacilityStep, addProcActionStep]) => {
                 if (addFacilityStep === 2 || addProcActionStep === 2) {
-                  setTimeout(() => this.companyProfileButtonTooltip.open());
+                  setTimeout(() => this.companyProfileButtonTooltip?.open());
                 } else {
-                  setTimeout(() => this.companyProfileButtonTooltip.close());
+                  setTimeout(() => this.companyProfileButtonTooltip?.close());
                 }
               }),
             );
@@ -130,20 +124,5 @@ export class CompanyLeftPanelComponent implements OnInit, OnDestroy {
     }
 
     this.router.navigate(['companies', this.companyId, 'company']).then();
-  }
-
-  private isUnocaceRuntime(): boolean {
-    const globalEnv = (typeof window !== 'undefined' ? (window as any)['env'] : null) || {};
-    const realm = String(globalEnv['keycloakRealm'] || environment.keycloakRealm || '')
-      .trim()
-      .toLowerCase();
-    if (realm.includes('unocace')) {
-      return true;
-    }
-    const host =
-      typeof window !== 'undefined' && window.location
-        ? window.location.hostname.toLowerCase()
-        : '';
-    return host.includes('unocace');
   }
 }
