@@ -707,6 +707,24 @@
               placeholder="80"
               style="max-width: 250px;"
             ></textinput>
+            <div class="pt-2">
+              <checkbox-input [form]="quotaBalanceNetBasisControl">
+                <checkbox-input-rich-label
+                  i18n="@@companyDetail.configuration.quotaBalanceNetBasis"
+                >
+                  Calcular el saldo de cupo sobre el peso neto (descontando humedad y defectos) en lugar de la cantidad registrada.
+                </checkbox-input-rich-label>
+              </checkbox-input>
+            </div>
+          </div>
+          <div class="af-form-element pt-0">
+            <checkbox-input [form]="allowPastDeliveryDatesControl">
+              <checkbox-input-rich-label
+                i18n="@@companyDetail.configuration.allowPastDeliveryDates"
+              >
+                Permitir registrar entregas con fecha anterior a la actual. Si se desactiva, solo se permite la fecha del día.
+              </checkbox-input-rich-label>
+            </checkbox-input>
           </div>
         </div>
       </div>

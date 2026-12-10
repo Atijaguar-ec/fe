@@ -65,6 +65,7 @@
                   i18n-label="
                     @@productLabelStockPurchaseOrdersModal.datepicker.date.label"
                   [form]="stockOrderForm.get('productionDate')"
+                  [disabled]="isDeliveryDateLocked"
                   [invalid]="
                     submitted && stockOrderForm.get('productionDate').invalid
                   "
@@ -86,6 +87,13 @@
                     </div>
                   </ng-container>
                 </app-datepicker>
+                <div
+                  *ngIf="isDeliveryDateLocked && !update"
+                  class="text-muted small"
+                  i18n="@@productLabelStockPurchaseOrdersModal.datepicker.date.lockedHint"
+                >
+                  Solo se permite registrar entregas con la fecha actual.
+                </div>
               </div>
             </div>
 

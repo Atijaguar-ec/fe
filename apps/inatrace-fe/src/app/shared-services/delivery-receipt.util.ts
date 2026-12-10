@@ -16,6 +16,8 @@ export const DELIVERY_RECEIPT_ALT_KEY = 'deliveryReceiptSequence';
 export const SIMPLIFY_SEMI_PRODUCT_KEY = 'simplifySemiProductToCacao';
 export const SIMPLIFY_SEMI_PRODUCT_ALT_KEY = 'genericCacaoDisplay';
 export const QUOTA_BALANCE_CONFIG_KEY = 'enableQuotaBalance';
+export const QUOTA_BALANCE_BASIS_KEY = 'quotaBalanceBasis';
+export const ALLOW_PAST_DELIVERY_DATES_CONFIG_KEY = 'allowPastDeliveryDates';
 export const PUBLIC_DELIVERY_RECEIPT_CONFIG_KEY = 'enablePublicDeliveryReceipt';
 
 function isTruthy(val: any): boolean {
@@ -69,4 +71,30 @@ export function isPublicDeliveryReceiptConfigEnabled(
     return false;
   }
   return isTruthy(configuration[PUBLIC_DELIVERY_RECEIPT_CONFIG_KEY]);
+}
+
+export function isQuotaBalanceNetBasis(
+  configuration: { [key: string]: any } | null | undefined,
+): boolean {
+  if (!configuration) {
+    return false;
+  }
+  const val = configuration[QUOTA_BALANCE_BASIS_KEY];
+  if (typeof val === 'string') {
+    return val.trim().toUpperCase() === 'NET';
+  }
+  return false;
+}
+
+export function isPastDeliveryDatesAllowed(
+  configuration: { [key: string]: any } | null | undefined,
+): boolean {
+  if (!configuration) {
+    return true;
+  }
+  const val = configuration[ALLOW_PAST_DELIVERY_DATES_CONFIG_KEY];
+  if (val === undefined || val === null) {
+    return true;
+  }
+  return isTruthy(val);
 }

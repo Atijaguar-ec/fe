@@ -1,3 +1,4 @@
+import { FormControl, FormGroup } from '@angular/forms';
 import { StockDeliveryDetailsComponent } from './stock-delivery-details.component';
 
 /**
@@ -93,5 +94,94 @@ describe('StockDeliveryDetailsComponent: reloadOrder', () => {
     expect(apagadoTrasLaReciente).toBe(1);
     expect(c.globalEventsManager.showLoading.calls.allArgs().filter((a: any[]) => a[0] === false).length).toBe(1);
     expect(c.toasterService.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StockDeliveryDetailsComponent: cupo sobre peso neto y fecha de entrega (#33)', () => {
+  function buildComponent(opts: {
+    configuration?: Record<string, any>;
+    remainingBalance?: number;
+    initialQuotaInUnit?: number;
+    gross?: string;
+    net?: string;
+    isNearLimit?: boolean;
+  }): any {
+    const c: any = Object.create(StockDeliveryDetailsComponent.prototype);
+    c.companyProfile = { configuration: opts.configuration ?? {} };
+    c.facility = { displayQuotaBalance: true };
+    c.measureUnit = 'Libra';
+    c.stockOrderForm = new FormGroup({
+      totalGrossQuantity: new FormControl(opts.gross ?? null),
+    });
+    c.netWeightForm = new FormControl(opts.net ?? null);
+    c.currentQuotaBalance = {
+      remainingBalance: opts.remainingBalance ?? 794,
+      initialQuotaInUnit: opts.initialQuotaInUnit ?? 1000,
+      initialQuota: (opts.initialQuotaInUnit ?? 1000) / 100,
+      isExceeded: false,
+      isNearLimit: !!opts.isNearLimit,
+    };
+    return c;
+  }
+
+  it('NET (caso captura): bruto 800, neto 319.60, saldo 794.00 NO bloquea', () => {
+    const c = buildComponent({
+      configuration: { enableQuotaBalance: true, quotaBalanceBasis: 'NET' },
+      gross: '800',
+      net: '319.60',
+      remainingBalance: 794,
+    });
+    expect(c.quotaExceededByCurrentDeliveryCheck).toBe(false);
+    expect(c.isQuotaBlocked).toBe(false);
+  });
+
+  it('NET: neto 800 > saldo 794 SÍ bloquea y muestra mensaje de peso neto', () => {
+    const c = buildComponent({
+      configuration: { enableQuotaBalance: true, quotaBalanceBasis: 'NET' },
+      gross: '900',
+      net: '800.00',
+      remainingBalance: 794,
+    });
+    expect(c.quotaExceededByCurrentDeliveryCheck).toBe(true);
+    expect(c.isQuotaBlocked).toBe(true);
+    expect(c.quotaAlertMessage).toContain('peso neto');
+  });
+
+  it('NET: cruzar el umbral del 80% con la entrega actual activa quotaNearLimitCheck', () => {
+    const c = buildComponent({
+      configuration: {
+        enableQuotaBalance: true,
+        quotaBalanceBasis: 'NET',
+        quotaAlertThresholdPercent: 80,
+      },
+      initialQuotaInUnit: 1000,
+      remainingBalance: 500, // 50% restante (> 20% = no near limit todavía)
+      gross: '400',
+      net: '350.00', // 500 - 350 = 150 <= 200 (80% consumido)
+      isNearLimit: false,
+    });
+    expect(c.quotaNearLimitCheck).toBe(true);
+  });
+
+  it('GROSS (FV sin quotaBalanceBasis): bruto 800 > saldo 794 SÍ bloquea aunque neto sea 319.60', () => {
+    const c = buildComponent({
+      configuration: { enableQuotaBalance: true },
+      gross: '800',
+      net: '319.60',
+      remainingBalance: 794,
+    });
+    expect(c.quotaExceededByCurrentDeliveryCheck).toBe(true);
+    expect(c.isQuotaBlocked).toBe(true);
+  });
+
+  it('isDeliveryDateLocked: false sin clave (FV default) y true cuando allowPastDeliveryDates=false', () => {
+    const fv = buildComponent({ configuration: {} });
+    expect(fv.isDeliveryDateLocked).toBe(false);
+
+    const unocaceLocked = buildComponent({ configuration: { allowPastDeliveryDates: false } });
+    expect(unocaceLocked.isDeliveryDateLocked).toBe(true);
+
+    const unocaceUnlocked = buildComponent({ configuration: { allowPastDeliveryDates: true } });
+    expect(unocaceUnlocked.isDeliveryDateLocked).toBe(false);
   });
 });

@@ -43,7 +43,11 @@ import { ToastrService } from 'ngx-toastr';
 import { ApiCompanyGet } from '../../../../../api/model/apiCompanyGet';
 import { EnvironmentInfoService } from '../../../../core/environment-info.service';
 import { ProductFieldVisibilityService } from '../../../../shared-services/product-field-visibility.service';
-import { isQuotaBalanceConfigEnabled } from '../../../../shared-services/delivery-receipt.util';
+import {
+  isPastDeliveryDatesAllowed,
+  isQuotaBalanceConfigEnabled,
+  isQuotaBalanceNetBasis,
+} from '../../../../shared-services/delivery-receipt.util';
 
 @Component({
   selector: 'app-stock-delivery-details',
@@ -735,6 +739,21 @@ export class StockDeliveryDetailsComponent implements OnInit, OnDestroy {
     return '0.00';
   }
 
+  private get quotaUsesNetBasis(): boolean {
+    return isQuotaBalanceNetBasis(this.companyProfile?.configuration);
+  }
+
+  private get currentDeliveryQuotaQuantity(): number {
+    if (this.quotaUsesNetBasis) {
+      return parseDecimal(this.netWeightForm?.value) ?? 0;
+    }
+    return Number(this.stockOrderForm?.get('totalGrossQuantity')?.value || 0);
+  }
+
+  get isDeliveryDateLocked(): boolean {
+    return !isPastDeliveryDatesAllowed(this.companyProfile?.configuration);
+  }
+
   get quotaExceededCheck(): boolean {
     if (!this.showQuotaBalance || !this.currentQuotaBalance) {
       return false;
@@ -754,17 +773,37 @@ export class StockDeliveryDetailsComponent implements OnInit, OnDestroy {
     if (balance == null) {
       return false;
     }
-    const currentQty = Number(this.stockOrderForm?.get('totalGrossQuantity')?.value || 0);
+    const currentQty = this.currentDeliveryQuotaQuantity;
+    if (this.quotaUsesNetBasis) {
+      const currentCents = Math.round(currentQty * 100);
+      const balanceCents = Math.round(Number(balance) * 100);
+      return currentCents > 0 && currentCents > balanceCents;
+    }
     return currentQty > 0 && currentQty > balance;
   }
 
   get quotaNearLimitCheck(): boolean {
-    return (
-      this.showQuotaBalance &&
-      !this.quotaExceededCheck &&
-      !this.quotaExceededByCurrentDeliveryCheck &&
-      !!this.currentQuotaBalance?.isNearLimit
-    );
+    if (
+      !this.showQuotaBalance ||
+      this.quotaExceededCheck ||
+      this.quotaExceededByCurrentDeliveryCheck
+    ) {
+      return false;
+    }
+    if (this.currentQuotaBalance?.isNearLimit) {
+      return true;
+    }
+    if (this.quotaUsesNetBasis) {
+      const qty = this.currentDeliveryQuotaQuantity;
+      const initial = Number(this.currentQuotaBalance?.initialQuotaInUnit || 0);
+      const balance = Number(this.currentQuotaBalance?.remainingBalance ?? 0);
+      const threshold =
+        Number(this.companyProfile?.configuration?.quotaAlertThresholdPercent) || 80;
+      if (qty > 0 && initial > 0) {
+        return balance - qty <= initial * (1 - threshold / 100);
+      }
+    }
+    return false;
   }
 
   get isQuotaNoEstimate(): boolean {
@@ -793,6 +832,9 @@ export class StockDeliveryDetailsComponent implements OnInit, OnDestroy {
       const balance = this.currentQuotaBalance.remainingBalance != null
         ? this.currentQuotaBalance.remainingBalance.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : '0,00';
+      if (this.quotaUsesNetBasis) {
+        return $localize`:@@productLabelStockPurchaseOrdersModal.textinput.quotaDeliveryNetExceeds.error:El peso neto a entregar supera el saldo de cupo disponible (${balance}${unit}).`;
+      }
       return $localize`:@@productLabelStockPurchaseOrdersModal.textinput.quotaDeliveryExceeds.error:La cantidad a entregar supera el saldo de cupo disponible (${balance}${unit}).`;
     }
     return '';
@@ -1846,6 +1888,9 @@ export class StockDeliveryDetailsComponent implements OnInit, OnDestroy {
   }
 
   private prepareData() {
+    if (!this.update && this.isDeliveryDateLocked) {
+      this.setDate();
+    }
     this.setQuantities();
     const pd = this.stockOrderForm.get('productionDate').value;
     if (pd != null) {

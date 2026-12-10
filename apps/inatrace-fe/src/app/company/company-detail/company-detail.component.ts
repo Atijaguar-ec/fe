@@ -41,10 +41,14 @@ import {
   isDeliveryReceiptConfigEnabled,
   isSimplifySemiProductConfigEnabled,
   isQuotaBalanceConfigEnabled,
+  isQuotaBalanceNetBasis,
+  isPastDeliveryDatesAllowed,
   isPublicDeliveryReceiptConfigEnabled,
   DELIVERY_RECEIPT_ALT_KEY,
   SIMPLIFY_SEMI_PRODUCT_ALT_KEY,
   QUOTA_BALANCE_CONFIG_KEY,
+  QUOTA_BALANCE_BASIS_KEY,
+  ALLOW_PAST_DELIVERY_DATES_CONFIG_KEY,
   PUBLIC_DELIVERY_RECEIPT_CONFIG_KEY,
 } from '../../shared-services/delivery-receipt.util';
 
@@ -111,6 +115,8 @@ export class CompanyDetailComponent
   simplifySemiProductToCacaoControl = new UntypedFormControl(false);
   enableQuotaBalanceControl = new UntypedFormControl(false);
   quotaAlertThresholdControl = new UntypedFormControl(80);
+  quotaBalanceNetBasisControl = new UntypedFormControl(false);
+  allowPastDeliveryDatesControl = new UntypedFormControl(true);
   private configWatchersSub?: Subscription;
 
   /**
@@ -357,6 +363,12 @@ export class CompanyDetailComponent
         this.quotaAlertThresholdControl.setValue(
           config.quotaAlertThresholdPercent != null ? config.quotaAlertThresholdPercent : 80,
         );
+        this.quotaBalanceNetBasisControl.setValue(
+          isQuotaBalanceNetBasis(config),
+        );
+        this.allowPastDeliveryDatesControl.setValue(
+          isPastDeliveryDatesAllowed(config),
+        );
         this.loadSemiProductPrices(config.fixedPricesBySemiProduct).then(() => {
           this.markAllPristine();
           this.setupConfigWatchers();
@@ -379,6 +391,8 @@ export class CompanyDetailComponent
           this.simplifySemiProductToCacaoControl.disable();
           this.enableQuotaBalanceControl.disable();
           this.quotaAlertThresholdControl.disable();
+          this.quotaBalanceNetBasisControl.disable();
+          this.allowPastDeliveryDatesControl.disable();
         }
 
         this.globalEventsManager.showLoading(false);
@@ -416,6 +430,8 @@ export class CompanyDetailComponent
     this.simplifySemiProductToCacaoControl.setValue(false);
     this.enableQuotaBalanceControl.setValue(false);
     this.quotaAlertThresholdControl.setValue(80);
+    this.quotaBalanceNetBasisControl.setValue(false);
+    this.allowPastDeliveryDatesControl.setValue(true);
 
     this.loadSemiProductPrices().then(() => {
       this.markAllPristine();
@@ -483,6 +499,8 @@ export class CompanyDetailComponent
       this.simplifySemiProductToCacaoControl,
       this.enableQuotaBalanceControl,
       this.quotaAlertThresholdControl,
+      this.quotaBalanceNetBasisControl,
+      this.allowPastDeliveryDatesControl,
       this.valueChainsForm,
       this.selectedCompanyValueChainsControl,
     ].filter((c): c is UntypedFormControl => !!c);
@@ -586,9 +604,16 @@ export class CompanyDetailComponent
         !!this.enableDeliveryReceiptControl.value && !!this.enablePublicDeliveryReceiptControl.value;
       formValue.configuration.simplifySemiProductToCacao = !!this.simplifySemiProductToCacaoControl.value;
       formValue.configuration[QUOTA_BALANCE_CONFIG_KEY] = !!this.enableQuotaBalanceControl.value;
+      formValue.configuration[ALLOW_PAST_DELIVERY_DATES_CONFIG_KEY] =
+        !!this.allowPastDeliveryDatesControl.value;
       if (this.enableQuotaBalanceControl.value) {
         formValue.configuration.quotaAlertThresholdPercent =
           Number(this.quotaAlertThresholdControl.value) || 80;
+        if (this.quotaBalanceNetBasisControl.value) {
+          formValue.configuration[QUOTA_BALANCE_BASIS_KEY] = 'NET';
+        } else {
+          delete formValue.configuration[QUOTA_BALANCE_BASIS_KEY];
+        }
       }
       if (!this.enableDeliveryReceiptControl.value) {
         delete formValue.configuration[DELIVERY_RECEIPT_ALT_KEY];
@@ -600,6 +625,7 @@ export class CompanyDetailComponent
       if (!this.enableQuotaBalanceControl.value) {
         delete formValue.configuration[QUOTA_BALANCE_CONFIG_KEY];
         delete formValue.configuration.quotaAlertThresholdPercent;
+        delete formValue.configuration[QUOTA_BALANCE_BASIS_KEY];
       }
 
       const res: ApiResponseApiBaseEntity = await this.companyController
@@ -707,9 +733,16 @@ export class CompanyDetailComponent
         !!this.enableDeliveryReceiptControl.value && !!this.enablePublicDeliveryReceiptControl.value;
       formValue.configuration.simplifySemiProductToCacao = !!this.simplifySemiProductToCacaoControl.value;
       formValue.configuration[QUOTA_BALANCE_CONFIG_KEY] = !!this.enableQuotaBalanceControl.value;
+      formValue.configuration[ALLOW_PAST_DELIVERY_DATES_CONFIG_KEY] =
+        !!this.allowPastDeliveryDatesControl.value;
       if (this.enableQuotaBalanceControl.value) {
         formValue.configuration.quotaAlertThresholdPercent =
           Number(this.quotaAlertThresholdControl.value) || 80;
+        if (this.quotaBalanceNetBasisControl.value) {
+          formValue.configuration[QUOTA_BALANCE_BASIS_KEY] = 'NET';
+        } else {
+          delete formValue.configuration[QUOTA_BALANCE_BASIS_KEY];
+        }
       }
       if (!this.enableDeliveryReceiptControl.value) {
         delete formValue.configuration[DELIVERY_RECEIPT_ALT_KEY];
@@ -721,6 +754,7 @@ export class CompanyDetailComponent
       if (!this.enableQuotaBalanceControl.value) {
         delete formValue.configuration[QUOTA_BALANCE_CONFIG_KEY];
         delete formValue.configuration.quotaAlertThresholdPercent;
+        delete formValue.configuration[QUOTA_BALANCE_BASIS_KEY];
       }
 
       const res: ApiResponseApiBaseEntity = await this.companyController
