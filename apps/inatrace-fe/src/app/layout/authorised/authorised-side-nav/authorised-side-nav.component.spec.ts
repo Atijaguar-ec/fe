@@ -1,7 +1,9 @@
+import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ToastrModule } from 'ngx-toastr';
+import Keycloak from 'keycloak-js';
 import { NgbModalImproved } from '../../../core/ngb-modal-improved/ngb-modal-improved.service';
 import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 
@@ -19,7 +21,9 @@ describe('AuthorisedSideNavComponent', () => {
     TestBed.configureTestingModule({
       declarations: [AuthorisedSideNavComponent],
       imports: [RouterTestingModule, ToastrModule.forRoot(), NgbTooltipModule],
+      schemas: [NO_ERRORS_SCHEMA],
       providers: [
+        { provide: Keycloak, useValue: { authenticated: false } },
         { provide: NgbModalImproved, useValue: {} },
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),

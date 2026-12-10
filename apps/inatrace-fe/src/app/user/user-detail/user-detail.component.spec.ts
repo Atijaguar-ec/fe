@@ -1,5 +1,7 @@
+import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import Keycloak from 'keycloak-js';
 import { GlobalEventManagerService } from '../../core/global-event-manager.service';
 import { RouterTestingModule } from '@angular/router/testing';
 import { NgbModalImproved } from '../../core/ngb-modal-improved/ngb-modal-improved.service';
@@ -18,7 +20,9 @@ describe('UserDetailComponent', () => {
     TestBed.configureTestingModule({
       declarations: [UserDetailComponent],
       imports: [RouterTestingModule],
+      schemas: [NO_ERRORS_SCHEMA],
       providers: [
+        { provide: Keycloak, useValue: { authenticated: false } },
         {
           provide: GlobalEventManagerService,
           useValue: { showLoading: () => {} },
