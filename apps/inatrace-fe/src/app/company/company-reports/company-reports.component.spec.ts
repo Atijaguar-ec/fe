@@ -258,4 +258,126 @@ describe('CompanyReportsComponent', () => {
     expect(component.errorMessage).toContain('No existen tableros habilitados');
     expect(apiSpy.createGuestToken).not.toHaveBeenCalled();
   });
+
+  it('filters out FV exclusive tokens (e.g. x-arqueo-bascula, fortaleza-cacao-secado) in UNOCACE', async () => {
+    apiSpy.getDashboards.and.returnValue(
+      of({
+        supersetDomain: '',
+        organizationSlug: 'unocace',
+        studioEnabled: false,
+        allowedDatasets: ['bi.rpt_cacao_compras_certificadas'],
+        dashboards: [
+          {
+            slug: 'unocace-cacao-compras-certificadas-staging',
+            label: 'Compras Certificadas',
+            description: 'Compras',
+            isOfficial: true,
+            sortOrder: 20,
+            allowedRoles: ['USER'],
+          },
+          {
+            slug: 'fortaleza-cacao-secado-staging',
+            label: 'Secado FV',
+            description: 'No UNOCACE',
+            isOfficial: true,
+            sortOrder: 30,
+            allowedRoles: ['USER'],
+          },
+          {
+            slug: 'x-arqueo-bascula',
+            label: 'Custom Arqueo',
+            description: 'Token FV',
+            isOfficial: false,
+            sortOrder: 40,
+            allowedRoles: ['USER'],
+          },
+        ],
+      }),
+    );
+
+    fixture.detectChanges();
+    await component.loadCatalog(1);
+    fixture.detectChanges();
+
+    expect(component.reportTabs.map((t) => t.slug)).toEqual([
+      'unocace-cacao-compras-certificadas-staging',
+    ]);
+  });
+
+  it('filters out UNOCACE exclusive tokens in Fortaleza and fails closed on unknown organization (dufer)', async () => {
+    apiSpy.getDashboards.and.returnValue(
+      of({
+        supersetDomain: 'https://testinatrace.espam.edu.ec/bi',
+        organizationSlug: 'fortaleza',
+        studioEnabled: false,
+        allowedDatasets: ['bi.rpt_cacao_arqueo_bascula_fortaleza'],
+        dashboards: [
+          {
+            slug: 'fortaleza-cacao-arqueo-bascula-staging',
+            label: 'Arqueo FV',
+            description: 'FV',
+            isOfficial: true,
+            sortOrder: 10,
+            allowedRoles: ['USER'],
+          },
+          {
+            slug: 'unocace-cacao-compras-certificadas-staging',
+            label: 'Compras UNOCACE',
+            description: 'Prohibido en FV',
+            isOfficial: true,
+            sortOrder: 20,
+            allowedRoles: ['USER'],
+          },
+          {
+            slug: 'custom-agrocalidad-guia',
+            label: 'Token UNOCACE',
+            description: 'Prohibido en FV',
+            isOfficial: false,
+            sortOrder: 30,
+            allowedRoles: ['USER'],
+          },
+        ],
+      }),
+    );
+    apiSpy.createGuestToken.and.returnValue(
+      of({
+        supersetDomain: 'https://testinatrace.espam.edu.ec/bi',
+        embeddedUuid: 'uuid-fv',
+        guestToken: 'tok',
+        expiresInSeconds: 300,
+      }),
+    );
+
+    fixture.detectChanges();
+    await component.loadCatalog(5);
+    fixture.detectChanges();
+
+    expect(component.reportTabs.map((t) => t.slug)).toEqual([
+      'fortaleza-cacao-arqueo-bascula-staging',
+    ]);
+
+    apiSpy.getDashboards.and.returnValue(
+      of({
+        supersetDomain: 'https://example.test/bi',
+        organizationSlug: 'dufer',
+        studioEnabled: false,
+        allowedDatasets: [],
+        dashboards: [
+          {
+            slug: 'custom-tab',
+            label: 'Tab',
+            description: 'Should be filtered out',
+            isOfficial: false,
+            sortOrder: 10,
+            allowedRoles: ['USER'],
+          },
+        ],
+      }),
+    );
+
+    await component.loadCatalog(9);
+    fixture.detectChanges();
+    expect(component.reportTabs.length).toBe(0);
+    expect(component.errorMessage).toContain('No existen tableros habilitados');
+  });
 });

@@ -20,6 +20,25 @@ import {
   extractBiErrorMessage,
 } from './bi-reports-api.service';
 
+const FORTALEZA_EXCLUSIVE_SLUG_TOKENS: ReadonlyArray<string> = [
+  'arqueo-bascula',
+  'fermentacion',
+  'almacenamiento',
+  'secado',
+  'existencia',
+  'salidas',
+  'cuarentena-calificacion',
+];
+
+const UNOCACE_EXCLUSIVE_SLUG_TOKENS: ReadonlyArray<string> = [
+  'compras-certificadas',
+  'agrocalidad-guia',
+  'acopio-calidad',
+  'procesos-rendimientos',
+  'productores-parcelas',
+  'pagos-conciliacion',
+];
+
 const UNOCACE_OFFICIAL_TABS: ReadonlyArray<{
   slugSuffix: string;
   label: string;
@@ -317,18 +336,24 @@ export class CompanyReportsComponent implements OnInit, OnDestroy {
     if (!org) {
       return [];
     }
+    if (org !== 'fortaleza' && org !== 'unocace') {
+      return [];
+    }
     return dashboards.filter((tab) => {
       const slug = String(tab?.slug || '').trim().toLowerCase();
       if (!slug) {
         return false;
       }
       if (org === 'fortaleza') {
-        return !slug.includes('compras-certificadas') && !slug.startsWith('unocace-');
+        if (slug.startsWith('unocace-')) {
+          return false;
+        }
+        return !UNOCACE_EXCLUSIVE_SLUG_TOKENS.some((token) => slug.includes(token));
       }
-      if (org === 'unocace') {
-        return !slug.includes('fortaleza');
+      if (slug.startsWith('fortaleza-') || slug.includes('fortaleza')) {
+        return false;
       }
-      return true;
+      return !FORTALEZA_EXCLUSIVE_SLUG_TOKENS.some((token) => slug.includes(token));
     });
   }
 
