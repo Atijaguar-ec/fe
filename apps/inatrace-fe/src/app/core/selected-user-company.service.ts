@@ -16,6 +16,7 @@ export class SelectedUserCompanyService {
   private readonly selectedCompanyProfileSubject =
     new ReplaySubject<ApiCompanyGet>(1);
   selectedCompanyProfile$ = this.selectedCompanyProfileSubject.asObservable();
+  private currentCompanyId: number | null = null;
 
   constructor(
     private authService: AuthService,
@@ -104,12 +105,36 @@ export class SelectedUserCompanyService {
   }
 
   private clearSelectedCompany(): void {
+    this.currentCompanyId = null;
     localStorage.removeItem('selectedUserCompany');
     this.selectedCompanyProfileSubject.next(null);
   }
 
   public setSelectedCompany(companyProfile: ApiCompanyGet): void {
+    this.currentCompanyId = companyProfile.id;
     localStorage.setItem('selectedUserCompany', String(companyProfile.id));
     this.selectedCompanyProfileSubject.next(companyProfile);
+  }
+
+  public async refreshSelectedCompanyIfMatches(
+    companyId?: number | null,
+  ): Promise<void> {
+    if (companyId == null) {
+      return;
+    }
+    const storedId = localStorage.getItem('selectedUserCompany');
+    const activeId =
+      this.currentCompanyId ?? (storedId != null ? Number(storedId) : null);
+    if (activeId !== companyId) {
+      return;
+    }
+    try {
+      const freshProfile = await this.fetchCompanyProfile(companyId);
+      if (freshProfile) {
+        this.setSelectedCompany(freshProfile);
+      }
+    } catch {
+      // No bloquear el guardado principal si falla el refresco en segundo plano
+    }
   }
 }

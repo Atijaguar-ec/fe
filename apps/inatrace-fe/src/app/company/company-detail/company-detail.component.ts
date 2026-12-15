@@ -28,6 +28,7 @@ import { ApiCompanyDocument } from 'src/api/model/apiCompanyDocument';
 import { CompanyDetailTabManagerComponent } from './company-detail-tab-manager/company-detail-tab-manager.component';
 import { CurrenciesService } from '../../shared-services/currencies.service';
 import { AuthService } from '../../core/auth.service';
+import { SelectedUserCompanyService } from '../../core/selected-user-company.service';
 import { ApiValueChain } from '../../../api/model/apiValueChain';
 import { ActiveValueChainService } from '../../shared-services/active-value-chain.service';
 import { ValueChainControllerService } from '../../../api/api/valueChainController.service';
@@ -177,6 +178,7 @@ export class CompanyDetailComponent
     protected router: Router,
     protected authService: AuthService,
     private semiProductController: SemiProductControllerService,
+    private selUserCompanyService: SelectedUserCompanyService,
   ) {
     super(router, route, authService, companyController);
   }
@@ -633,6 +635,7 @@ export class CompanyDetailComponent
         .pipe(take(1))
         .toPromise();
       if (res && res.status === 'OK') {
+        await this.selUserCompanyService.refreshSelectedCompanyIfMatches(companyId);
         this.markAllPristine();
         this.setupConfigWatchers();
       }
