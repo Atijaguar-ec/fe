@@ -107,18 +107,25 @@ jobs:
           large_scope_chunks = []
           for p in js_files:
               txt = p.read_text(encoding="utf-8", errors="ignore")
-              if "ɵɵsetComponentScope(" in txt:
+              if "setComponentScope(" in txt:
                   large_scope_chunks.append((p.name, p.stat().st_size, txt))
 
           assert any(sz > 900_000 for _, sz, _ in large_scope_chunks), (
-              f"No se encontró chunk principal de Layout (>900 KB) con ɵɵsetComponentScope: "
+              f"No se encontró chunk principal de Layout (>900 KB) con setComponentScope: "
               f"{[(n, sz) for n, sz, _ in large_scope_chunks]}"
           )
 
-          # Verificar que cualquier módulo inyectado justo con ɵɵsetComponentScope tenga exports reales
-          for name, _, txt in large_scope_chunks:
-              for m in re.finditer(r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\((\d+)\);[^;]*?\1\.u', txt):
-                  mod_id = m.group(3)
+          # Verificar que cualquier módulo inyectado en setComponentScope tenga exports reales (.d)
+          for name, sz, txt in large_scope_chunks:
+              if sz <= 900_000:
+                  continue
+              for m in re.finditer(r"setComponentScope\(([A-Za-z0-9_$]+)\.", txt):
+                  var_name = m.group(1)
+                  window = txt[max(0, m.start() - 25000):m.start()]
+                  defs = re.findall(rf"(?:var|,)\s*{re.escape(var_name)}=[A-Za-z0-9_$]+\((\d+)\)", window)
+                  if not defs:
+                      continue
+                  mod_id = defs[-1]
                   mod_pos = txt.find(f"{mod_id}(")
                   if mod_pos != -1:
                       head = txt[mod_pos:mod_pos + 120]
