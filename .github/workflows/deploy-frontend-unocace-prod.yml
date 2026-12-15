@@ -1,0 +1,258 @@
+# ============================================================================
+# 🍫 Frontend CI/CD - UNOCACE (Producción)
+# ============================================================================
+# Despliega el frontend standalone de UNOCACE en el servidor de producción
+# (${{ secrets.PROD_UNOCACE_HOST }}:/var/www/inatrace-fe-dist) al hacer push a `main`.
+#
+# Garantías anti-regresión:
+# - Compilación limpia en Linux con `npm ci` + `npm run build:standalone` (sin cachés locales).
+# - Validación de `mf-manifest.json` (`remotes: []`) y de integridad de módulos Angular.
+# - Preservación estricta de `/var/www/inatrace-fe-dist/assets/env.js` en producción.
+# - Respaldo previo automático antes de sincronizar + smoke test HTTPS post-despliegue.
+# ============================================================================
+
+name: 🍫 Frontend UNOCACE (Producción)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/inatrace-fe/**"
+      - "shared/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-frontend-unocace-prod.yml"
+  workflow_dispatch:
+    inputs:
+      skip_quality:
+        description: "Omitir lint y tests"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: unocace-fe-prod
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+  REMOTE_DIST: /var/www/inatrace-fe-dist
+
+jobs:
+  quality:
+    name: 🔍 Lint & Tests
+    runs-on: ubuntu-latest
+    if: ${{ !inputs.skip_quality }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm run test -- --watch=false --browsers=ChromeHeadless
+
+  build:
+    name: 🏗️ Build (standalone, sin shrimpMfe)
+    runs-on: ubuntu-latest
+    needs: [quality]
+    if: ${{ !cancelled() && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: 🏗️ Build
+        env:
+          NODE_OPTIONS: "--max_old_space_size=8192"
+        run: npm run build:standalone
+
+      - name: 🧹 Limpiar env.js y residuos de SO antes de empaquetar
+        run: |
+          rm -f dist/apps/inatrace-fe/assets/env.js
+          find dist/apps/inatrace-fe -name "._*" -delete -o -name ".DS_Store" -delete || true
+
+      - name: ✅ Gates anti-regresión sobre bundle standalone
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          dist = Path("dist/apps/inatrace-fe")
+          assert (dist / "index.html").is_file(), "Falta index.html"
+          assert (dist / "mf-manifest.json").is_file(), "Falta mf-manifest.json"
+          assert not (dist / "assets/env.js").exists(), "assets/env.js no debe viajar en el artefacto de prod"
+
+          mf = json.loads((dist / "mf-manifest.json").read_text(encoding="utf-8"))
+          remotes = mf.get("remotes")
+          assert remotes == [], f"El build debe tener remotes=[], encontrado: {remotes}"
+
+          js_files = list(dist.glob("*.js"))
+          assert any(
+              "refreshSelectedCompanyIfMatches" in p.read_text(encoding="utf-8", errors="ignore")
+              for p in js_files
+          ), "Falta refreshSelectedCompanyIfMatches en el bundle"
+
+          large_scope_chunks = []
+          for p in js_files:
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              if "ɵɵsetComponentScope(" in txt:
+                  large_scope_chunks.append((p.name, p.stat().st_size, txt))
+
+          assert any(sz > 900_000 for _, sz, _ in large_scope_chunks), (
+              f"No se encontró chunk principal de Layout (>900 KB) con ɵɵsetComponentScope: "
+              f"{[(n, sz) for n, sz, _ in large_scope_chunks]}"
+          )
+
+          # Verificar que cualquier módulo inyectado justo con ɵɵsetComponentScope tenga exports reales
+          for name, _, txt in large_scope_chunks:
+              for m in re.finditer(r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\((\d+)\);[^;]*?\1\.u', txt):
+                  mod_id = m.group(3)
+                  mod_pos = txt.find(f"{mod_id}(")
+                  if mod_pos != -1:
+                      head = txt[mod_pos:mod_pos + 120]
+                      assert ".d(" in head, f"Módulo {mod_id} en {name} parece vacío: {head}"
+
+          print(
+              "FE_PROD_GATES_OK|remotes=[]|scope_chunks="
+              + str([(n, sz) for n, sz, _ in large_scope_chunks])
+          )
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fe-dist-prod
+          path: dist/apps/inatrace-fe
+          retention-days: 3
+
+  deploy:
+    name: 🚀 Deploy UNOCACE Producción (rsync estático)
+    runs-on: ubuntu-latest
+    needs: [build]
+    environment:
+      name: unocace-production
+      url: https://inatrace.unocace.com
+    steps:
+      - name: 🔐 Preflight secrets
+        run: |
+          missing=0
+          [ -z "${{ secrets.PROD_UNOCACE_HOST }}" ] && echo "❌ PROD_UNOCACE_HOST" && missing=1
+          [ -z "${{ secrets.PROD_UNOCACE_USER }}" ] && echo "❌ PROD_UNOCACE_USER" && missing=1
+          [ -z "${{ secrets.PROD_UNOCACE_SSH_KEY }}" ] && echo "❌ PROD_UNOCACE_SSH_KEY" && missing=1
+          [ "$missing" -ne 0 ] && exit 1
+          echo "✅ Secrets SSH de producción presentes"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fe-dist-prod
+          path: dist
+
+      - name: 📦 Instalar rsync
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync
+
+      - name: 🔑 Configurar acceso SSH
+        env:
+          PROD_HOST: ${{ secrets.PROD_UNOCACE_HOST }}
+          PROD_SSH_KEY: ${{ secrets.PROD_UNOCACE_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts
+
+      - name: 💾 Respaldar dist actual y env.js en producción
+        env:
+          PROD_HOST: ${{ secrets.PROD_UNOCACE_HOST }}
+          PROD_USER: ${{ secrets.PROD_UNOCACE_USER }}
+        run: |
+          set -e
+          ssh "${PROD_USER}@${PROD_HOST}" '
+            set -e
+            BACKUP_DIR=/opt/inatrace/backups/frontend
+            mkdir -p "$BACKUP_DIR"
+            TS=$(date -u +%Y%m%dT%H%M%SZ)
+            if [ -f "'"${{ env.REMOTE_DIST }}"'/assets/env.js" ]; then
+              cp -a "'"${{ env.REMOTE_DIST }}"'/assets/env.js" "$BACKUP_DIR/env.js.last"
+            fi
+            if [ -d "'"${{ env.REMOTE_DIST }}"'" ] && [ -n "$(ls -A "'"${{ env.REMOTE_DIST }}"'" 2>/dev/null)" ]; then
+              tar -czf "$BACKUP_DIR/fe-dist-prod-$TS.tar.gz" -C "'"${{ env.REMOTE_DIST }}"'" .
+              echo "✅ Respaldo: $BACKUP_DIR/fe-dist-prod-$TS.tar.gz ($(du -h "$BACKUP_DIR/fe-dist-prod-$TS.tar.gz" | cut -f1))"
+            fi
+            ls -1t "$BACKUP_DIR"/fe-dist-prod-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f
+          '
+
+      - name: 🚀 rsync --delete preservando assets/env.js
+        env:
+          PROD_HOST: ${{ secrets.PROD_UNOCACE_HOST }}
+          PROD_USER: ${{ secrets.PROD_UNOCACE_USER }}
+        run: |
+          set -e
+          rsync -az --delete --no-owner --no-group \
+            --exclude 'assets/env.js' \
+            --exclude '._*' --exclude '.DS_Store' \
+            dist/ \
+            "${PROD_USER}@${PROD_HOST}:${{ env.REMOTE_DIST }}/"
+          echo "✅ Sincronización completada"
+
+      - name: 🔄 Verificar env.js, permisos y recargar Nginx
+        env:
+          PROD_HOST: ${{ secrets.PROD_UNOCACE_HOST }}
+          PROD_USER: ${{ secrets.PROD_UNOCACE_USER }}
+        run: |
+          set -e
+          ssh "${PROD_USER}@${PROD_HOST}" '
+            set -e
+            DIST="'"${{ env.REMOTE_DIST }}"'"
+            BACKUP_ENV="/opt/inatrace/backups/frontend/env.js.last"
+            if [ ! -f "$DIST/assets/env.js" ] && [ -f "$BACKUP_ENV" ]; then
+              cp -a "$BACKUP_ENV" "$DIST/assets/env.js"
+            fi
+            grep -q "inatrace.unocace.com" "$DIST/assets/env.js"
+            ! grep -q "test.unocace.com" "$DIST/assets/env.js"
+            chown -R www-data:www-data "$DIST"
+            find "$DIST" -type d -exec chmod 755 {} \;
+            find "$DIST" -type f -exec chmod 644 {} \;
+            nginx -t
+            systemctl reload nginx
+            echo "✅ env.js preservado y Nginx recargado"
+          '
+
+      - name: ✅ Smoke test público en https://inatrace.unocace.com
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          def get(url):
+              with urllib.request.urlopen(url, timeout=20) as resp:
+                  return resp.status, resp.read().decode("utf-8", errors="replace")
+
+          st_root, body_root = get("https://inatrace.unocace.com/")
+          assert st_root == 200 and "<app-root" in body_root, f"root={st_root}"
+
+          st_es, body_es = get("https://inatrace.unocace.com/es/")
+          assert st_es == 200 and "<app-root" in body_es, f"es={st_es}"
+
+          st_mf, body_mf = get("https://inatrace.unocace.com/mf-manifest.json")
+          assert st_mf == 200 and json.loads(body_mf).get("remotes") == [], f"mf={st_mf}"
+
+          st_env, body_env = get("https://inatrace.unocace.com/assets/env.js")
+          assert st_env == 200, f"env={st_env}"
+          assert "inatrace.unocace.com" in body_env and "test.unocace.com" not in body_env
+
+          print("PROD_FE_SMOKE_PASS|root=200|es=200|mf_remotes=[]|env_js=prod")
+          PY
