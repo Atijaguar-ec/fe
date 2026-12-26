@@ -8,6 +8,7 @@ import { LayoutModule } from 'src/app/layout/layout.module';
 import { ExtHostContextService, MfeManifestEntry } from '../core/ext-host-context.service';
 
 const loadedRemotes = new Set<string>();
+const loadedStyles = new Set<string>();
 
 /**
  * SPA Microfrontend Host (0 iframes, 0 page reloads).
@@ -42,6 +43,7 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
 
   private sub?: Subscription;
   private mountedEl: HTMLElement | null = null;
+  private mountedSlug: string | null = null;
 
   constructor(
     private route: ActivatedRoute,
@@ -57,12 +59,24 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
     ]).subscribe(([params, company]) => {
       const slug = params.get('slug');
       if (slug) {
-        this.mountMicrofrontend(slug, company?.id ?? null, company?.name ?? null);
+        this.mountOrUpdateMicrofrontend(slug, company?.id ?? null, company?.name ?? null);
       }
     });
   }
 
-  private async mountMicrofrontend(slug: string, companyId: number | null, companyName: string | null): Promise<void> {
+  private async mountOrUpdateMicrofrontend(
+    slug: string,
+    companyId: number | null,
+    companyName: string | null
+  ): Promise<void> {
+    // Reuse already-mounted Custom Element when navigating across internal MFE sub-routes
+    if (this.mountedEl && this.mountedSlug === slug) {
+      (this.mountedEl as unknown as Record<string, unknown>)['hostContext'] =
+        this.hostContext.buildContext(slug, companyId, companyName);
+      this.loading = false;
+      return;
+    }
+
     this.loading = true;
     this.errorMessage = null;
     try {
@@ -72,6 +86,19 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
         this.errorMessage = `Microfrontend '${slug}' no está registrado en /mfe/manifest.json.`;
         this.loading = false;
         return;
+      }
+
+      if (typeof document !== 'undefined' && Array.isArray(entry.styles)) {
+        for (const href of entry.styles) {
+          if (href && !loadedStyles.has(href)) {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = href;
+            link.setAttribute('data-mfe-style', slug);
+            document.head.appendChild(link);
+            loadedStyles.add(href);
+          }
+        }
       }
 
       if (!loadedRemotes.has(entry.remoteEntry)) {
@@ -88,6 +115,7 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
         this.hostContext.buildContext(slug, companyId, companyName);
       container.appendChild(el);
       this.mountedEl = el;
+      this.mountedSlug = slug;
     } catch {
       this.errorMessage = `No se pudo cargar el microfrontend '${slug}'.`;
     } finally {
@@ -100,5 +128,7 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
     if (this.mountedEl && this.mountedEl.parentElement) {
       this.mountedEl.parentElement.removeChild(this.mountedEl);
     }
+    this.mountedEl = null;
+    this.mountedSlug = null;
   }
 }
