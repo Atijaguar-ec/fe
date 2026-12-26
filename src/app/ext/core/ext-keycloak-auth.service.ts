@@ -21,6 +21,7 @@ export function isPublicExtPath(pathname: string): boolean {
 export class ExtAuthService extends AuthService {
 
   private keycloak: Keycloak | null = null;
+  private initPromise: Promise<boolean> = Promise.resolve(false);
 
   constructor(
     route: ActivatedRoute,
@@ -32,30 +33,54 @@ export class ExtAuthService extends AuthService {
     hostContext.registerTokenProvider(() => this.getActiveBearerToken());
 
     if (isKeycloakAuthMode() && typeof window !== 'undefined' && !isPublicExtPath(window.location.pathname)) {
-      this.initKeycloakSession();
+      this.initPromise = this.initKeycloakSession();
     }
   }
 
-  private initKeycloakSession(): void {
+  private async initKeycloakSession(): Promise<boolean> {
     const win = window as unknown as Record<string, Record<string, string>>;
     const url = win['env']?.['KEYCLOAK_URL'];
     const realm = win['env']?.['KEYCLOAK_REALM'] || 'inatrace';
     const clientId = win['env']?.['KEYCLOAK_CLIENT_ID'] || 'inatrace-fe';
     if (!url) {
-      return;
+      return false;
     }
     this.keycloak = new Keycloak({ url, realm, clientId });
-    this.keycloak.init({ onLoad: 'check-sso', pkceMethod: 'S256', checkLoginIframe: false }).catch(() => {
-      // Passive SSO check only; public routes stay accessible without session.
-    });
+    try {
+      const isLoginRoute = /\/login(\/|$|\?)/.test(window.location.pathname);
+      const authenticated = await this.keycloak.init({
+        onLoad: isLoginRoute ? 'login-required' : 'check-sso',
+        pkceMethod: 'S256',
+        checkLoginIframe: false,
+        redirectUri: isLoginRoute ? `${window.location.origin}/es/home` : undefined
+      });
+      if (authenticated && this.keycloak.token) {
+        try {
+          localStorage.setItem('access_token', this.keycloak.token);
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      return authenticated;
+    } catch {
+      return false;
+    }
   }
 
   async getActiveBearerToken(): Promise<string | null> {
+    await this.initPromise;
     if (!this.keycloak || !this.keycloak.authenticated) {
       return null;
     }
     try {
       await this.keycloak.updateToken(30);
+      if (this.keycloak.token) {
+        try {
+          localStorage.setItem('access_token', this.keycloak.token);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       return this.keycloak.token || null;
     } catch {
       return null;
@@ -64,7 +89,9 @@ export class ExtAuthService extends AuthService {
 
   override login(username: string, password: string, redirect: unknown = null): void {
     if (isKeycloakAuthMode() && this.keycloak) {
-      this.keycloak.login({ redirectUri: window.location.origin + (typeof redirect === 'string' ? redirect : '/es/home') });
+      this.keycloak.login({
+        redirectUri: window.location.origin + (typeof redirect === 'string' ? redirect : '/es/home')
+      });
       return;
     }
     super.login(username, password, redirect as null);
@@ -73,6 +100,7 @@ export class ExtAuthService extends AuthService {
   override async logout(): Promise<void> {
     if (isKeycloakAuthMode() && this.keycloak && this.keycloak.authenticated) {
       sessionStorage.clear();
+      localStorage.removeItem('access_token');
       await this.keycloak.logout({ redirectUri: window.location.origin });
       return;
     }
