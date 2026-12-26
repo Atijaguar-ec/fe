@@ -5,6 +5,7 @@ import {
   ComponentRef,
   EnvironmentInjector,
   NgModule,
+  NgZone,
   createComponent
 } from '@angular/core';
 import { loadTranslations } from '@angular/localize';
@@ -14,6 +15,7 @@ import { AuthService } from 'src/app/core/auth.service';
 import { ActivatedUserGuardService } from 'src/app/core/guards/activated-user-guard.service';
 import { LanguageCodeHelper } from 'src/app/language-code-helper';
 import { ExtPublicDeliveryReceiptComponent } from '../receipt/ext-public-delivery-receipt.component';
+import { ExtBatchHistoryActionsComponent } from '../receipt/ext-batch-history-actions.component';
 import { ExtCompanyNavItemsComponent } from './ext-company-nav-items.component';
 import { isMfeRuntimeEnabled } from './ext-host-context.service';
 import { ExtAuthService, ExtBearerTokenInterceptor } from './ext-keycloak-auth.service';
@@ -49,9 +51,16 @@ const STATIC_EXT_ROUTES: Routes = [
 export function initExtRuntime(
   router: Router,
   appRef: ApplicationRef,
-  envInjector: EnvironmentInjector
+  envInjector: EnvironmentInjector,
+  authService: AuthService,
+  ngZone: NgZone
 ): () => Promise<void> {
   return async () => {
+    // 0) Await deterministic Keycloak SSO bootstrap before route guards run
+    if (authService instanceof ExtAuthService) {
+      await authService.initializeAuth();
+    }
+
     // 1) Load runtime extension translations without mutating tracked core locale files
     const locale = LanguageCodeHelper.getCurrentLocale() || 'es';
     const supported = locale === 'en' ? 'en' : 'es';
@@ -77,32 +86,61 @@ export function initExtRuntime(
       router.resetConfig([mfeRoute, ...router.config]);
     }
 
-    // 3) Mount ExtCompanyNavItemsComponent dynamically into #ext-company-nav-slot when left panel renders
+    // 3) Mount ExtCompanyNavItemsComponent and ExtBatchHistoryActionsComponent dynamically without editing core templates
     let mountedRef: ComponentRef<ExtCompanyNavItemsComponent> | null = null;
-    const syncNavSlot = () => {
+    let mountedBatchActionsRef: ComponentRef<ExtBatchHistoryActionsComponent> | null = null;
+
+    const syncExtSlots = () => {
       if (typeof document === 'undefined') {
         return;
       }
       const hostEl = document.getElementById('ext-company-nav-slot');
       if (hostEl && !hostEl.hasAttribute('data-ext-mounted')) {
-        if (mountedRef) {
-          appRef.detachView(mountedRef.hostView);
-          mountedRef.destroy();
-        }
-        hostEl.setAttribute('data-ext-mounted', 'true');
-        mountedRef = createComponent(ExtCompanyNavItemsComponent, {
-          environmentInjector: envInjector,
-          hostElement: hostEl
+        ngZone.run(() => {
+          if (mountedRef) {
+            appRef.detachView(mountedRef.hostView);
+            mountedRef.destroy();
+          }
+          hostEl.setAttribute('data-ext-mounted', 'true');
+          mountedRef = createComponent(ExtCompanyNavItemsComponent, {
+            environmentInjector: envInjector,
+            hostElement: hostEl
+          });
+          appRef.attachView(mountedRef.hostView);
+          mountedRef.changeDetectorRef.detectChanges();
         });
-        appRef.attachView(mountedRef.hostView);
+      }
+
+      const batchWrapper = document.querySelector('app-batch-history .af-form-wrapper');
+      if (batchWrapper && !batchWrapper.querySelector('[data-ext-batch-mounted]')) {
+        ngZone.run(() => {
+          if (mountedBatchActionsRef) {
+            appRef.detachView(mountedBatchActionsRef.hostView);
+            mountedBatchActionsRef.destroy();
+          }
+          const slotDiv = document.createElement('div');
+          slotDiv.setAttribute('data-ext-batch-mounted', 'true');
+          const firstRow = batchWrapper.querySelector('.af-form-row');
+          if (firstRow && firstRow.nextSibling) {
+            batchWrapper.insertBefore(slotDiv, firstRow.nextSibling);
+          } else {
+            batchWrapper.prepend(slotDiv);
+          }
+          mountedBatchActionsRef = createComponent(ExtBatchHistoryActionsComponent, {
+            environmentInjector: envInjector,
+            hostElement: slotDiv
+          });
+          appRef.attachView(mountedBatchActionsRef.hostView);
+          mountedBatchActionsRef.changeDetectorRef.detectChanges();
+        });
       }
     };
 
     router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => {
-      setTimeout(syncNavSlot, 0);
+      setTimeout(syncExtSlots, 0);
     });
     if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
-      const observer = new MutationObserver(() => syncNavSlot());
+      const observer = new MutationObserver(() => syncExtSlots());
       observer.observe(document.documentElement, { childList: true, subtree: true });
     }
   };
@@ -119,7 +157,7 @@ export function initExtRuntime(
     {
       provide: APP_INITIALIZER,
       useFactory: initExtRuntime,
-      deps: [Router, ApplicationRef, EnvironmentInjector],
+      deps: [Router, ApplicationRef, EnvironmentInjector, AuthService, NgZone],
       multi: true
     }
   ]

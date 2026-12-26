@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import { Subscription, combineLatest, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
@@ -58,7 +58,9 @@ export class ExtCompanyNavItemsComponent implements OnInit, OnDestroy {
     private authService: AuthService,
     private selectedCompany: SelectedUserCompanyService,
     private extApi: ExtApiService,
-    private http: HttpClient
+    private http: HttpClient,
+    private cdr: ChangeDetectorRef,
+    private ngZone: NgZone
   ) {}
 
   ngOnInit(): void {
@@ -66,18 +68,23 @@ export class ExtCompanyNavItemsComponent implements OnInit, OnDestroy {
       this.authService.userProfile$,
       this.selectedCompany.selectedCompanyProfile$
     ]).subscribe(([user, company]) => {
-      if (!user || !company?.id) {
-        this.companyId = null;
-        return;
-      }
-      this.companyId = company.id;
-      const isSysOrRegional = user.role === ApiUserGet.RoleEnum.SYSTEMADMIN || user.role === ApiUserGet.RoleEnum.REGIONALADMIN;
-      this.isAdmin = isSysOrRegional || Boolean(user.companyIdsAdmin?.includes(company.id));
+      this.ngZone.run(() => {
+        if (!user || !company?.id) {
+          this.companyId = null;
+          this.cdr.detectChanges();
+          return;
+        }
+        this.companyId = company.id;
+        const isSysOrRegional = user.role === ApiUserGet.RoleEnum.SYSTEMADMIN || user.role === ApiUserGet.RoleEnum.REGIONALADMIN;
+        this.isAdmin = isSysOrRegional || Boolean(user.companyIdsAdmin?.includes(company.id));
+        this.cdr.detectChanges();
 
-      this.extApi.getCompanySettings(company.id).pipe(
-        catchError(() => of(null))
-      ).subscribe(res => {
-        this.canOpenStudio = isSysOrRegional && Boolean(res?.data?.customBiDashboards);
+        this.extApi.getCompanySettings(company.id).pipe(
+          catchError(() => of(null))
+        ).subscribe(res => {
+          this.canOpenStudio = isSysOrRegional && Boolean(res?.data?.customBiDashboards);
+          this.cdr.detectChanges();
+        });
       });
     });
 
@@ -86,7 +93,10 @@ export class ExtCompanyNavItemsComponent implements OnInit, OnDestroy {
       this.http.get<{ remotes?: MfeManifestEntry[] }>('/mfe/manifest.json').pipe(
         catchError(() => of({ remotes: [] }))
       ).subscribe(manifest => {
-        this.mfeEntries = manifest?.remotes || [];
+        this.ngZone.run(() => {
+          this.mfeEntries = manifest?.remotes || [];
+          this.cdr.detectChanges();
+        });
       });
     }
   }

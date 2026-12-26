@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Subscription, combineLatest, firstValueFrom } from 'rxjs';
+import { distinctUntilChanged, filter, map } from 'rxjs/operators';
 import { SelectedUserCompanyService } from 'src/app/core/selected-user-company.service';
 import { LayoutModule } from 'src/app/layout/layout.module';
 import { ExtHostContextService, MfeManifestEntry } from '../core/ext-host-context.service';
@@ -44,23 +45,46 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
   private sub?: Subscription;
   private mountedEl: HTMLElement | null = null;
   private mountedSlug: string | null = null;
+  private mountChain: Promise<void> = Promise.resolve();
+  private destroyed = false;
 
   constructor(
     private route: ActivatedRoute,
     private http: HttpClient,
     private selectedCompany: SelectedUserCompanyService,
-    private hostContext: ExtHostContextService
+    private hostContext: ExtHostContextService,
+    private cdr: ChangeDetectorRef,
+    private ngZone: NgZone
   ) {}
 
   ngOnInit(): void {
     this.sub = combineLatest([
       this.route.paramMap,
       this.selectedCompany.selectedCompanyProfile$
-    ]).subscribe(([params, company]) => {
-      const slug = params.get('slug');
-      if (slug) {
-        this.mountOrUpdateMicrofrontend(slug, company?.id ?? null, company?.name ?? null);
-      }
+    ]).pipe(
+      map(([params, company]) => ({
+        slug: params.get('slug') || '',
+        companyId: company?.id ?? null,
+        companyName: company?.name ?? null
+      })),
+      filter(target => Boolean(target.slug) && target.companyId !== null),
+      distinctUntilChanged((a, b) => a.slug === b.slug && a.companyId === b.companyId && a.companyName === b.companyName)
+    ).subscribe(target => {
+      // Serialize mounts to prevent overlapping dynamic imports from wiping DOM and aborting HTTP requests.
+      this.mountChain = this.mountChain
+        .then(() => this.mountOrUpdateMicrofrontend(target.slug, target.companyId, target.companyName))
+        .catch(() => undefined);
+    });
+  }
+
+  private setHostState(loading: boolean, errorMessage: string | null): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.ngZone.run(() => {
+      this.loading = loading;
+      this.errorMessage = errorMessage;
+      this.cdr.detectChanges();
     });
   }
 
@@ -69,22 +93,24 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
     companyId: number | null,
     companyName: string | null
   ): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
+
     // Reuse already-mounted Custom Element when navigating across internal MFE sub-routes
     if (this.mountedEl && this.mountedSlug === slug) {
       (this.mountedEl as unknown as Record<string, unknown>)['hostContext'] =
         this.hostContext.buildContext(slug, companyId, companyName);
-      this.loading = false;
+      this.setHostState(false, null);
       return;
     }
 
-    this.loading = true;
-    this.errorMessage = null;
+    this.setHostState(true, null);
     try {
       const manifest = await firstValueFrom(this.http.get<{ remotes?: MfeManifestEntry[] }>('/mfe/manifest.json'));
       const entry = (manifest.remotes || []).find(r => r.slug === slug);
       if (!entry) {
-        this.errorMessage = `Microfrontend '${slug}' no está registrado en /mfe/manifest.json.`;
-        this.loading = false;
+        this.setHostState(false, `Microfrontend '${slug}' no está registrado en /mfe/manifest.json.`);
         return;
       }
 
@@ -108,6 +134,10 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
         loadedRemotes.add(entry.remoteEntry);
       }
 
+      if (this.destroyed) {
+        return;
+      }
+
       const container = this.mountPoint.nativeElement;
       container.innerHTML = '';
       const el = document.createElement(entry.elementTag);
@@ -116,14 +146,14 @@ export class ExtMfeHostComponent implements OnInit, OnDestroy {
       container.appendChild(el);
       this.mountedEl = el;
       this.mountedSlug = slug;
+      this.setHostState(false, null);
     } catch {
-      this.errorMessage = `No se pudo cargar el microfrontend '${slug}'.`;
-    } finally {
-      this.loading = false;
+      this.setHostState(false, `No se pudo cargar el microfrontend '${slug}'.`);
     }
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.sub?.unsubscribe();
     if (this.mountedEl && this.mountedEl.parentElement) {
       this.mountedEl.parentElement.removeChild(this.mountedEl);

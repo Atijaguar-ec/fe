@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ExtApiService, PublicDeliveryReceipt } from '../api/ext-api.service';
 
@@ -66,7 +66,8 @@ export class ExtPublicDeliveryReceiptComponent implements OnInit {
 
   constructor(
     private route: ActivatedRoute,
-    private extApi: ExtApiService
+    private extApi: ExtApiService,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
@@ -74,18 +75,21 @@ export class ExtPublicDeliveryReceiptComponent implements OnInit {
     if (!id) {
       this.loading = false;
       this.errorMessage = 'Identificador de comprobante inválido.';
+      this.cdr.detectChanges();
       return;
     }
     this.extApi.getPublicDeliveryReceipt(id).subscribe({
       next: res => {
         this.receipt = res.data;
         this.loading = false;
+        this.cdr.detectChanges();
       },
       error: err => {
         this.loading = false;
         this.errorMessage = err?.status === 403
           ? 'La consulta pública por código QR no está habilitada para esta organización.'
           : 'Comprobante no encontrado o anulado.';
+        this.cdr.detectChanges();
       }
     });
   }

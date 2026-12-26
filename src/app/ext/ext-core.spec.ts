@@ -1,8 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { UrlSegment } from '@angular/router';
 import { isMfeRuntimeEnabled } from './core/ext-host-context.service';
+import { isKeycloakAuthMode, isPublicExtPath, resolveKeycloakRedirectUri } from './core/ext-keycloak-auth.service';
 import { mfePrefixMatcher } from './core/ext-core.module';
 import { ExtThermalTicketComponent } from './receipt/ext-thermal-ticket.component';
+import {
+  buildReceiptFromExtOrder,
+  extractBatchHistoryOrderId
+} from './receipt/ext-batch-history-actions.component';
 import {
   CERTIFIED_PURCHASES_SLUG,
   filterAllowedDashboardsForCompany
@@ -15,7 +20,33 @@ describe('INATrace v3 Ext Module Invariants', () => {
     const win = window as unknown as Record<string, Record<string, unknown>>;
     if (win['env']) {
       delete win['env']['MFE_ENABLED'];
+      delete win['env']['AUTH_MODE'];
     }
+  });
+
+  it('resolves Keycloak redirect URIs preserving deep-links and mapping login/root to locale home', () => {
+    expect(resolveKeycloakRedirectUri('http://localhost:4200', '/', '', 'es'))
+      .toBe('http://localhost:4200/es/home');
+    expect(resolveKeycloakRedirectUri('http://localhost:4200', '/es/login', '', 'es'))
+      .toBe('http://localhost:4200/es/home');
+    expect(resolveKeycloakRedirectUri('http://localhost:4200', '/en/login', '', 'en'))
+      .toBe('http://localhost:4200/en/home');
+    expect(resolveKeycloakRedirectUri('http://localhost:4200', '/es/mfe/shrimp/liquidacion', '?tab=1', 'es'))
+      .toBe('http://localhost:4200/es/mfe/shrimp/liquidacion?tab=1');
+  });
+
+  it('detects AUTH_MODE=keycloak at runtime without mutating core auth service', () => {
+    const win = window as unknown as Record<string, Record<string, unknown>>;
+    win['env'] = win['env'] || {};
+    expect(isKeycloakAuthMode()).toBeFalse();
+    win['env']['AUTH_MODE'] = 'keycloak';
+    expect(isKeycloakAuthMode()).toBeTrue();
+  });
+
+  it('recognizes public delivery receipt routes without triggering authenticated session flows', () => {
+    expect(isPublicExtPath('/es/public/ext/delivery-receipt/1')).toBeTrue();
+    expect(isPublicExtPath('/public/delivery-receipt/42')).toBeTrue();
+    expect(isPublicExtPath('/es/mfe/shrimp/recepcion')).toBeFalse();
   });
 
   it('keeps MFE runtime disabled by default for standard Cacao deployments (G7 / ADR-016)', () => {
@@ -82,5 +113,35 @@ describe('INATrace v3 Ext Module Invariants', () => {
     expect(ticketEl).not.toBeNull();
     expect(ticketEl.textContent).not.toContain('Representante de los agricultores');
     expect(ticketEl.textContent).toContain('/public/ext/delivery-receipt/42');
+  });
+
+  it('extracts stockOrderId from Batch History routes and builds thermal receipt metadata cleanly', () => {
+    expect(extractBatchHistoryOrderId('/es/my-stock/all-stock/stock-order/785/view')).toBe(785);
+    expect(extractBatchHistoryOrderId('/my-stock/deliveries/tab')).toBeNull();
+
+    const receipt = buildReceiptFromExtOrder({
+      id: 785,
+      receiptNumber: 'REC-2026-000785',
+      parcelLot: 'Finca San Antonio',
+      moisturePercentage: 8.5,
+      varietyCode: 'NACIONAL',
+      canceled: false,
+      stockOrder: {
+        identifier: 'PT-ZAMBRANO-2026-10-08',
+        facility: { name: 'Matriz Calceta', company: { name: 'Fortaleza del Valle' } },
+        semiProduct: { name: 'Cacao en Baba' },
+        measureUnitType: { code: 'PESOLIBRA' },
+        deliveryTime: '2026-10-08',
+        totalGrossQuantity: 250,
+        tare: 15,
+        damagedWeightDeduction: 5,
+        totalQuantity: 230,
+        organic: true
+      }
+    });
+    expect(receipt).not.toBeNull();
+    expect(receipt?.companyName).toBe('Fortaleza del Valle');
+    expect(receipt?.parcelLot).toBe('Finca San Antonio');
+    expect(receipt?.netQuantity).toBe(230);
   });
 });

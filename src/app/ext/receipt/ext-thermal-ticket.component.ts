@@ -82,7 +82,14 @@ export class ExtThermalTicketComponent {
 
   printTicket(): void {
     if (typeof window !== 'undefined') {
+      document.body.classList.add('ext-printing-thermal-72mm');
+      const cleanup = () => {
+        document.body.classList.remove('ext-printing-thermal-72mm');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
       window.print();
+      setTimeout(cleanup, 500);
     }
   }
 }
