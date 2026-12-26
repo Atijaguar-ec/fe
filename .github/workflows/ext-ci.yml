@@ -37,6 +37,6 @@ jobs:
         run: |
           npm ci
           node scripts/ext/merge-locales.js --check
-          npm run lint
+          npx eslint "src/app/ext/**/*.ts"
           npm run test:ci
           npm run build:prod

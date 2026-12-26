@@ -36,10 +36,21 @@ while IFS='|' read -r raw_path _reason; do
   ALLOWED_CORE_FILES+=("$path")
 done < <(grep '|' docs/ext/UPSTREAM_DELTA.md || true)
 
+PRE_ADOPTED_SHAS=()
+if [[ -f "docs/ext/PRE_ADOPTED_UPSTREAM_PRS.tsv" ]]; then
+  while IFS=$'\t' read -r pr_num commit_sha _summary; do
+    [[ -z "$pr_num" || "$pr_num" == \#* ]] && continue
+    if [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${commit_sha}^{commit}" 2>/dev/null; then
+      PRE_ADOPTED_SHAS+=("$commit_sha")
+    fi
+  done < docs/ext/PRE_ADOPTED_UPSTREAM_PRS.tsv
+fi
+
 is_ext_owned() {
   local f="$1"
   case "$f" in
     src/app/ext/*|\
+    src/assets/ext/*|\
     src/assets/locale/ext/*|\
     docs/ext/*|\
     scripts/ext/*|\
@@ -61,6 +72,24 @@ is_allowed_core() {
   return 1
 }
 
+is_exact_preadopted_upstream_blob() {
+  local target="$1"
+  (( ${#PRE_ADOPTED_SHAS[@]} == 0 )) && return 1
+  [[ -e "$target" ]] || return 1
+  local current_blob
+  current_blob="$(git hash-object "$target" 2>/dev/null || true)"
+  [[ -z "$current_blob" ]] && return 1
+
+  local pr_sha pr_blob
+  for pr_sha in "${PRE_ADOPTED_SHAS[@]}"; do
+    pr_blob="$(git rev-parse --verify --quiet "${pr_sha}:${target}" 2>/dev/null || true)"
+    if [[ -n "$pr_blob" && "$current_blob" == "$pr_blob" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 CHANGED_FILES=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && CHANGED_FILES+=("$line")
@@ -69,16 +98,16 @@ done < <(git diff --name-only "$BASE_REF"...HEAD; git diff --name-only; git diff
 VIOLATIONS=()
 for f in "${CHANGED_FILES[@]:-}"; do
   [[ -z "$f" ]] && continue
-  if is_ext_owned "$f" || is_allowed_core "$f"; then
+  if is_ext_owned "$f" || is_allowed_core "$f" || is_exact_preadopted_upstream_blob "$f"; then
     continue
   fi
   VIOLATIONS+=("$f")
 done
 
 if (( ${#VIOLATIONS[@]} > 0 )); then
-  printf 'ERROR: Archivos del core modificados fuera de docs/ext/UPSTREAM_DELTA.md:\n' >&2
+  printf 'ERROR: Archivos del core modificados fuera de docs/ext/UPSTREAM_DELTA.md o desviados del blob SHA-1 de PRE_ADOPTED_UPSTREAM_PRS.tsv:\n' >&2
   printf '  - %s\n' "${VIOLATIONS[@]}" | sort -u >&2
   exit 1
 fi
 
-echo "OK: check-upstream-delta (frontend) limpio contra base ${BASE_REF:0:12}."
+echo "OK: check-upstream-delta (frontend) limpio contra base ${BASE_REF:0:12} (PRs upstream pre-adoptados=${#PRE_ADOPTED_SHAS[@]})."

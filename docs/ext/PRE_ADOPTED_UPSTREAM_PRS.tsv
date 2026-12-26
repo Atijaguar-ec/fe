@@ -1,0 +1,4 @@
+# Pre-adopted official AgStack PR commits (verified byte-for-byte via Git blob SHA-1 in check-upstream-delta.sh).
+# Drained automatically when vendor/agstack absorbs the upstream PR.
+# Format: <PR_NUMBER>\t<UPSTREAM_COMMIT_SHA>\t<SUMMARY>
+94	8c904557dfe3686f410f8daf91f968359cefa0ab	feat: add experimental maplibre map provider
