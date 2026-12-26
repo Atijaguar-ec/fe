@@ -1,0 +1,42 @@
+name: "EXT CI (Angular 22 Standard Core + Upstream Guards)"
+
+on:
+  pull_request:
+    branches: [main, agstack_ec]
+  push:
+    branches: [main, agstack_ec, "upgrade/**", "integration/**"]
+
+concurrency:
+  group: ext-fe-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guards-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Verify upstream delta, zero-Nx rule and monitored hashes
+        run: |
+          bash scripts/ext/check-upstream-delta.sh
+          bash scripts/ext/check-forked-sources.sh
+      - name: Install, merge ext locales, lint, test and build production bundle
+        run: |
+          npm ci
+          node scripts/ext/merge-locales.js --check
+          npm run lint
+          npm run test:ci
+          npm run build:prod

@@ -1,0 +1,18 @@
+{
+  "locale": "es",
+  "translations": {
+    "ext.nav.reports": "Reportes & BI",
+    "ext.nav.reportsStudio": "Estudio BI",
+    "ext.nav.settings": "Configuración Operativa",
+    "ext.intake.title": "Recepción Extendida con Control de Calidad y Cupo",
+    "ext.intake.parcelLot": "Parcela registrada del socio",
+    "ext.intake.moisture": "Porcentaje de humedad (%)",
+    "ext.intake.variety": "Variedad",
+    "ext.intake.quotaNearLimit": "Alerta preventiva: entrega cercana al límite anual de cupo de la parcela",
+    "ext.intake.quotaExceeded": "Cupo anual agotado o superado (100 %): recepción bloqueada",
+    "ext.receipt.publicTitle": "Comprobante Público de Entrega y Trazabilidad",
+    "ext.receipt.printPdf": "Imprimir PDF",
+    "ext.receipt.printThermal": "Imprimir Ticket (7 cm)",
+    "ext.whisp.title": "Análisis Satelital EUDR (Whisp / Corte 31-12-2020)"
+  }
+}

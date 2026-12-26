@@ -1,0 +1,18 @@
+{
+  "locale": "en",
+  "translations": {
+    "ext.nav.reports": "Reports & BI",
+    "ext.nav.reportsStudio": "BI Studio",
+    "ext.nav.settings": "Operational Settings",
+    "ext.intake.title": "Extended Intake with Quality & Quota Control",
+    "ext.intake.parcelLot": "Registered farmer plot",
+    "ext.intake.moisture": "Moisture percentage (%)",
+    "ext.intake.variety": "Variety",
+    "ext.intake.quotaNearLimit": "Preventive warning: delivery near annual plot quota threshold",
+    "ext.intake.quotaExceeded": "Annual plot quota exhausted or exceeded (100%): delivery blocked",
+    "ext.receipt.publicTitle": "Public Delivery & Traceability Receipt",
+    "ext.receipt.printPdf": "Print PDF",
+    "ext.receipt.printThermal": "Print Thermal Ticket (7 cm)",
+    "ext.whisp.title": "EUDR Satellite Deforestation Analysis (Whisp / Cutoff 2020-12-31)"
+  }
+}

@@ -23,6 +23,7 @@ import { ToastrModule } from 'ngx-toastr';
 import { ApiModule } from 'src/api/api.module';
 import { Configuration } from 'src/api/configuration';
 import { environment } from 'src/environments/environment';
+import { ExtCoreModule } from './ext/core/ext-core.module';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { CompanyDetailComponent } from './company/company-detail/company-detail.component';
@@ -150,6 +151,7 @@ export function getConfiguration(): Configuration {
     exports: [],
     bootstrap: [AppComponent], imports: [ApiModule.forRoot(getConfiguration),
         BrowserModule,
+        ExtCoreModule,
         AppRoutingModule,
         ToastrModule.forRoot({
             maxOpened: 1,

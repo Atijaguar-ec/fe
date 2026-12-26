@@ -1,7 +1,7 @@
 import { NgModule } from '@angular/core';
 import { Routes, RouterModule } from '@angular/router';
 import { StockDeliveriesTabComponent } from './stock-deliveries-tab/stock-deliveries-tab.component';
-import { StockDeliveryDetailsComponent } from '../stock-core/stock-delivery-details/stock-delivery-details.component';
+import { ExtStockDeliveryDetailsComponent } from '../../../ext/stock-delivery/ext-stock-delivery-details.component';
 import {StockBulkDeliveryDetailsComponent} from '../stock-core/stock-bulk-delivery-details/stock-bulk-delivery-details.component';
 
 const routes: Routes = [
@@ -34,7 +34,7 @@ const routes: Routes = [
   },
   {
     path: 'facility/:facilityId/:fromTabType/new',
-    component: StockDeliveryDetailsComponent,
+    component: ExtStockDeliveryDetailsComponent,
     pathMatch: 'full',
     data: {
       action: 'new',
@@ -47,7 +47,7 @@ const routes: Routes = [
   },
   {
     path: 'update/:purchaseOrderId',
-    component: StockDeliveryDetailsComponent,
+    component: ExtStockDeliveryDetailsComponent,
     pathMatch: 'full',
     data: {
       action: 'update',

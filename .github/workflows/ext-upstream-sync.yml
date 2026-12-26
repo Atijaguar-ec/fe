@@ -1,0 +1,59 @@
+name: "EXT Upstream Sync (AgStack Continuous Alignment)"
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Sync channel (release, edge, or main)"
+        required: false
+        default: "release"
+        type: choice
+        options: [release, edge, main]
+      ref:
+        description: "Optional explicit upstream tag or ref"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync-agstack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Fast-forward vendor/agstack mirror and validate edge channel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "espam-upstream-bot"
+          git config user.email "noreply@espam.edu.ec"
+          git remote add upstream https://github.com/agstack/inatrace-frontend.git || true
+          git remote set-url --push upstream DISABLED
+          git fetch upstream main --tags
+          git push origin upstream/main:refs/heads/vendor/agstack
+          bash scripts/ext/sync-upstream.sh --channel edge --dry-run
+      - name: Prepare automated upgrade PR for new official release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
+          REF_INPUT: ${{ inputs.ref || '' }}
+        run: |
+          ARGS=(--channel "$CHANNEL" --base "${GITHUB_REF_NAME}" --open-pr)
+          [[ -n "$REF_INPUT" ]] && ARGS+=(--ref "$REF_INPUT")
+          bash scripts/ext/sync-upstream.sh "${ARGS[@]}"
