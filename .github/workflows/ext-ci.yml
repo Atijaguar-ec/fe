@@ -22,12 +22,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          fetch-tags: true
+      - uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version-file: .nvmrc
           cache: npm
       - name: Verify upstream delta, zero-Nx rule and monitored hashes
         run: |
@@ -35,7 +36,7 @@ jobs:
           bash scripts/ext/check-forked-sources.sh
       - name: Install, merge ext locales, lint, test and build production bundle
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           node scripts/ext/merge-locales.js --check
           npx eslint "src/app/ext/**/*.ts"
           npm run test:ci

@@ -8,6 +8,8 @@ BASE_REF="${1:-}"
 if [[ -z "$BASE_REF" ]]; then
   if git rev-parse --verify --quiet vendor/agstack >/dev/null; then
     BASE_REF="$(git merge-base HEAD vendor/agstack)"
+  elif git rev-parse --verify --quiet origin/vendor/agstack >/dev/null; then
+    BASE_REF="$(git merge-base HEAD origin/vendor/agstack)"
   elif git rev-parse --verify --quiet upstream/main >/dev/null; then
     BASE_REF="$(git merge-base HEAD upstream/main)"
   else

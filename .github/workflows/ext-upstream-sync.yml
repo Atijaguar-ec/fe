@@ -30,12 +30,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          fetch-tags: true
+      - uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version-file: .nvmrc
           cache: npm
       - name: Fast-forward vendor/agstack mirror and validate edge channel
         env:
